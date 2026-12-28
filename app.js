@@ -1,21 +1,238 @@
-const KEY='health-pantry-pwa-v1';const CATS=['Vegetables','Fruits','Dairy','Grains','Protein','Spices','Other'];const LOCS=['Fridge','Freezer','Pantry'];const N=[['iron','Iron','mg',18],['calcium','Calcium','mg',1300],['magnesium','Magnesium','mg',420],['zinc','Zinc','mg',11],['vitaminA','Vitamin A','mcg RAE',900],['vitaminC','Vitamin C','mg',90],['vitaminD','Vitamin D','mcg',20],['vitaminE','Vitamin E','mg',15],['vitaminK','Vitamin K','mcg',120],['b1','Vitamin B1','mg',1.2],['b2','Vitamin B2','mg',1.3],['b3','Vitamin B3','mg',16],['b6','Vitamin B6','mg',1.7],['folate','Folate','mcg DFE',400],['b12','Vitamin B12','mcg',2.4],['potassium','Potassium','mg',4700]];
-const R=[['Spinach omelette',['egg','spinach'],['onion','tomato'],12,'Whisk eggs, sauté spinach, add eggs and cook until set.'],['Tomato egg sandwich',['egg','tomato','bread'],['onion'],15,'Cook eggs and tomatoes, then assemble with bread.'],['Vegetable fried rice',['rice','onion'],['egg','carrot','peas'],20,'Sauté vegetables and combine with cooked rice.'],['Fruit yogurt bowl',['yogurt','banana'],['apple','berries'],5,'Slice fruit and mix with yogurt.'],['Tomato pasta',['pasta','tomato'],['onion','cheese'],25,'Boil pasta and toss with simmered tomatoes.'],['Potato skillet',['potato','onion'],['spinach','tomato'],25,'Cook diced potatoes and sauté with onions and vegetables.']];
-let state={items:[],eaten:[]},tab='home',filter='All',date=new Date().toLocaleDateString('en-CA');try{let v=JSON.parse(localStorage.getItem(KEY));if(v&&Array.isArray(v.items)&&Array.isArray(v.eaten))state=v;}catch(e){}
-const $=s=>document.querySelector(s),escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const today=()=>new Date().toLocaleDateString('en-CA');const id=()=>String(Date.now())+'-'+Math.random().toString(36).slice(2);const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch(e){toast('Storage full. Try removing large photos.');return false}};function toast(t){let e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>e.style.display='none',3000)}function nav(t){tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));render();window.scrollTo(0,0)}document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>nav(b.dataset.tab)));
-const card=x=>`<div class="card">${x}</div>`;const options=(arr,selected)=>arr.map(v=>`<option ${v===selected?'selected':''}>${escapeHTML(v)}</option>`).join('');const field=(label,name,type='text',val='',extra='')=>`<label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" value="${escapeHTML(val)}" ${extra}>`;
-function render(){const view=$('#view');if(tab==='home'){const exp=state.items.filter(x=>x.expiry&&new Date(x.expiry+'T12:00:00')-Date.now()<4*86400000);view.innerHTML=`<div class="card hero"><h2>Your kitchen at a glance</h2><small>${state.items.length} ingredients tracked · ${exp.length} expiring soon</small></div><h2>Storage overview</h2><div class="grid">${LOCS.map(l=>card(`<h2>${state.items.filter(x=>x.location===l).length}</h2>${l}`)).join('')}</div><h2>Use these soon</h2>${exp.length?exp.map(x=>card('⚠️ '+escapeHTML(x.name)+' · '+escapeHTML(x.expiry))).join(''):card('No upcoming expiry dates recorded.')}<button class="primary" data-go="add">+ Add food</button>`;}
-if(tab==='pantry'){const list=state.items.filter(x=>filter==='All'||x.location===filter);view.innerHTML=`<h2>My ingredients</h2><label>Storage filter</label><select id="filter">${options(['All',...LOCS],filter)}</select>${list.length?list.map(x=>card(`<div class="item">${x.photo?`<img src="${escapeHTML(x.photo)}" alt="Ingredient photo">`:'<span style="font-size:32px">🥗</span>'}<div class="info"><h3>${escapeHTML(x.name)}</h3><p>${escapeHTML(x.qty)} ${escapeHTML(x.unit)} · ${escapeHTML(x.category)} · ${escapeHTML(x.location)}</p>${x.expiry?`<p>Expiry: ${escapeHTML(x.expiry)}</p>`:''}<button class="soft" data-eat="${x.id}">Log eaten</button></div><button class="danger" data-remove="${x.id}" aria-label="Remove ${escapeHTML(x.name)}">×</button></div>`)).join(''):card('No items here yet. Tap Add to get started.')}`;$('#filter').onchange=e=>{filter=e.target.value;render()};}
-if(tab==='add'){view.innerHTML=`<h2>Add an ingredient</h2><form id="addForm">${field('Food name','name','text','','required maxlength="80"')}<div class="row"><div>${field('Quantity','qty','number','1','min="0.01" max="100000" step="any" required')}</div><div>${field('Unit','unit','text','g','required maxlength="15"')}</div></div><label>Category</label><select name="category">${options(CATS,'Other')}</select><label>Stored in</label><select name="location">${options(LOCS,'Pantry')}</select>${field('Expiry date','expiry','date')}<h2>Nutrition per entered quantity</h2><p class="muted smalltext">Use reliable label or database values. Unknown values can be left blank.</p><div class="grid">${[['calories','Calories','kcal'],['protein','Protein','g'],['carbs','Carbs','g'],['fat','Fat','g'],['fiber','Fiber','g'],...N].map(([k,l,u])=>`<div>${field(l+' ('+u+')',k,'number','','min="0" max="1000000" step="any"')}</div>`).join('')}</div><p><button class="soft" type="button" id="lookupBtn">Find nutrients automatically</button></p><div id="lookupResult" class="muted smalltext">Searches Open Food Facts for packaged foods. Review the selected product and serving size.</div><label>Attach photo (optional)</label><input type="file" id="photo" accept="image/*" capture="environment"><p class="muted smalltext">A photo is attached, not automatically read. Large images may exceed device storage.</p><button class="primary" type="submit">Save ingredient</button></form><h2>Import a written list</h2><p class="muted smalltext">Paste or type ingredients, separated by commas or new lines. Photo handwriting recognition is not included yet.</p><label>Scan a handwritten or printed list (experimental)</label><input type="file" id="scanImage" accept="image/*" capture="environment"><p><button class="soft" type="button" id="scanBtn">Recognize text from image</button></p><p class="muted smalltext" id="scanStatus">Works best for clear block letters. Review the text before importing.</p><textarea id="notes" placeholder="Milk&#10;Eggs&#10;Spinach"></textarea><p><button class="soft" id="import">Import list</button></p>`;$('#addForm').onsubmit=addItem;$('#lookupBtn').onclick=lookupNutrition;$('#import').onclick=importList;$('#scanBtn').onclick=scanNote;}
-if(tab==='recipes'){let found=R.map(r=>({r,missing:r[1].filter(term=>!state.items.some(i=>i.name.toLowerCase().includes(term)))})).sort((a,b)=>a.missing.length-b.missing.length);view.innerHTML=`<h2>Cook with what you have</h2><div class="card"><h3>AI recipe creator</h3><p class="muted smalltext">Optional AI service requires a separately configured secure backend. No API key is stored in this public web app.</p><label>AI service URL (HTTPS)</label><input id="aiEndpoint" placeholder="https://your-worker.example.workers.dev"><p><button class="soft" id="aiGenerate">Generate new recipe</button></p><div id="aiResult" aria-live="polite"></div></div><p class="muted smalltext">Starter recipe ideas. Check allergens, portions and food safety.</p>${found.map(({r,missing})=>card(`<h3>${escapeHTML(r[0])}</h3><p class="muted smalltext">⏱ ${r[3]} min · ${missing.length?missing.length+' essential ingredients missing':'All essentials available'}</p><p><strong>Needs:</strong> ${r[1].join(', ')}</p>${missing.length?`<p style="color:#9b6c24"><strong>Buy:</strong> ${missing.join(', ')}</p>`:''}<p>${escapeHTML(r[4])}</p>`)).join('')}`;}
-if(tab==='recipes'){$('#aiGenerate').onclick=generateAI;}
-if(tab==='nutrition'){const logs=state.eaten.filter(x=>x.date===date);view.innerHTML=`<h2>Daily nutrition</h2><p class="notice smalltext">These are general US nutrition-label Daily Values, not individualized medical requirements or safety limits. Only logged foods count. Missing food nutrient data may make totals too low.</p><label>Date</label><input type="date" id="day" value="${date}"><h2>Micronutrient progress</h2>${N.map(([k,l,u,t])=>{let sum=logs.reduce((v,e)=>v+(Number(e.n[k])||0),0),pct=Math.round(sum/t*100);return card(`<strong>${l}</strong><p class="muted smalltext">${Number(sum.toFixed(2))} ${u} / ${t} ${u} · ${pct}% DV</p><div class="bar"><div class="fill" style="width:${Math.min(100,pct)}%"></div></div>`)}).join('')}<h2>Foods eaten (${logs.length})</h2>${logs.map(x=>card(`${escapeHTML(x.name)} <button class="danger" data-undo="${x.id}" style="float:right">Undo</button>`)).join('')||card('No food logged for this date. Open Pantry and select Log eaten.')}`;$('#day').onchange=e=>{date=e.target.value;render()};}
-view.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>nav(b.dataset.go));view.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{if(confirm('Remove this ingredient?')){state.items=state.items.filter(x=>x.id!==b.dataset.remove);save();render()}});view.querySelectorAll('[data-eat]').forEach(b=>b.onclick=()=>{let i=state.items.find(x=>x.id===b.dataset.eat);if(!i)return;let n={};N.forEach(([k])=>n[k]=Number(i[k])||0);state.eaten.unshift({id:id(),name:i.name,date:today(),n});save();toast(i.name+' logged as eaten');});view.querySelectorAll('[data-undo]').forEach(b=>b.onclick=()=>{state.eaten=state.eaten.filter(x=>x.id!==b.dataset.undo);save();render()});}
-async function scanNote(){let file=$('#scanImage').files[0];if(!file){toast('Select a list photo first');return}const status=$('#scanStatus');status.textContent='Loading recognition engine (internet required)...';try{if(!window.Tesseract){await new Promise((resolve,reject)=>{let s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=resolve;s.onerror=reject;document.head.appendChild(s)})}status.textContent='Reading image. This may take a minute...';let worker=await Tesseract.createWorker('eng');let result=await worker.recognize(file);await worker.terminate();$('#notes').value=result.data.text.trim();status.textContent='Recognition complete. Correct any mistakes, then tap Import list.';}catch(e){status.textContent='Could not read image. Check connection and try a clearer photo.'}}
-async function lookupNutrition(){const name=$('#name').value.trim(),box=$('#lookupResult');if(!name){toast('Enter a food name first');return}box.textContent='Searching product database...';try{let url='https://world.openfoodfacts.org/cgi/search.pl?search_terms='+encodeURIComponent(name)+'&search_simple=1&action=process&json=1&page_size=5&fields=product_name,brands,nutriments,code';let res=await fetch(url);if(!res.ok)throw Error('Search unavailable');let data=await res.json();let products=(data.products||[]).filter(x=>x.nutriments&&x.product_name);if(!products.length){box.textContent='No matching packaged food with nutrition data found.';return}box.replaceChildren();let label=document.createElement('label');label.textContent='Choose a matching product (nutrients per 100 g)';box.append(label);let select=document.createElement('select');products.forEach((x,i)=>{let o=document.createElement('option');o.value=i;o.textContent=x.product_name+(x.brands?' · '+x.brands:'');select.append(o)});box.append(select);let btn=document.createElement('button');btn.type='button';btn.className='soft';btn.textContent='Use selected nutrition values';btn.onclick=()=>{let x=products[Number(select.value)].nutriments;let mapping={calories:'energy-kcal',protein:'proteins',carbs:'carbohydrates',fat:'fat',fiber:'fiber',iron:'iron',calcium:'calcium',magnesium:'magnesium',zinc:'zinc',vitaminA:'vitamin-a',vitaminC:'vitamin-c',vitaminD:'vitamin-d',vitaminE:'vitamin-e',vitaminK:'vitamin-k',b1:'vitamin-b1',b2:'vitamin-b2',b3:'vitamin-pp',b6:'vitamin-b6',folate:'vitamin-b9',b12:'vitamin-b12',potassium:'potassium'};let filled=0;for(let [key,off] of Object.entries(mapping)){let v=x[off+'_100g'];if(typeof v==='number'&&Number.isFinite(v)){// OFF minerals/vitamins often in grams; convert to app units
-if(['iron','calcium','magnesium','zinc','potassium','vitaminC','vitaminE','b1','b2','b3','b6'].includes(key))v*=1000;
-if(['vitaminA','vitaminD','vitaminK','folate','b12'].includes(key))v*=1000000;
-let el=document.getElementById(key);if(el){el.value=Number(v.toFixed(4));filled++}}}document.getElementById('qty').value=100;document.getElementById('unit').value='g';toast(filled+' nutrition values filled. Check product match and units.');};box.append(btn)}catch(e){box.textContent='Lookup failed. The public database may be unavailable or block this browser. Enter values manually.'}}
-async function generateAI(){let box=$('#aiResult'),endpoint=$('#aiEndpoint').value.trim();if(!/^https:\/\//.test(endpoint)){box.textContent='Enter your configured HTTPS AI service URL. See AI_SETUP.txt in the ZIP.';return}let ingredients=state.items.map(x=>x.name).slice(0,60);if(!ingredients.length){box.textContent='Add ingredients first.';return}box.textContent='Generating recipe...';try{let r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ingredients})});if(!r.ok)throw Error('AI service returned '+r.status);let data=await r.json();box.textContent=String(data.recipe||'No recipe returned').slice(0,6000)}catch(e){box.textContent='Could not generate recipe: '+e.message}}
-async function addItem(e){e.preventDefault();let f=new FormData(e.target),name=String(f.get('name')||'').trim(),qty=Number(f.get('qty'));if(!name||!Number.isFinite(qty)||qty<=0){toast('Enter a valid food name and quantity');return}let item={id:id(),name,qty,unit:String(f.get('unit')||'g'),category:f.get('category'),location:f.get('location'),expiry:f.get('expiry')||'',photo:''};for(let k of ['calories','protein','carbs','fat','fiber',...N.map(x=>x[0])]){let v=f.get(k);item[k]=v===''?'':Math.max(0,Number(v)||0)}let file=$('#photo').files[0];if(file){if(file.size>3e6){toast('Choose a photo smaller than 3 MB');return}item.photo=await new Promise(resolve=>{let reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>resolve('');reader.readAsDataURL(file)});}state.items.unshift(item);if(!save()){state.items.shift();return}nav('pantry');toast('Ingredient saved')}
-function importList(){let names=$('#notes').value.split(/[,;\n]/).map(x=>x.replace(/^\s*[-*\d.]+\s*/,'').trim()).filter(Boolean).slice(0,100);if(!names.length){toast('Enter a list first');return}for(let name of names)state.items.unshift({id:id(),name,qty:1,unit:'item',category:'Other',location:'Pantry',expiry:''});save();nav('pantry');toast(names.length+' ingredients added')}
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));render();
+// HEALTH & PANTRY - COMPLETE APPLICATION
+
+const STORAGE_KEY = "health-pantry-pwa-v1";
+
+const categories = [
+  "Vegetables", "Fruits", "Dairy", "Grains",
+  "Protein", "Spices", "Other"
+];
+
+const locations = ["Fridge", "Freezer", "Pantry"];
+
+const nutrients = [
+  ["iron", "Iron", "mg", 18],
+  ["calcium", "Calcium", "mg", 1300],
+  ["magnesium", "Magnesium", "mg", 420],
+  ["zinc", "Zinc", "mg", 11],
+  ["vitaminA", "Vitamin A", "mcg RAE", 900],
+  ["vitaminC", "Vitamin C", "mg", 90],
+  ["vitaminD", "Vitamin D", "mcg", 20],
+  ["vitaminE", "Vitamin E", "mg", 15],
+  ["vitaminK", "Vitamin K", "mcg", 120],
+  ["b1", "Vitamin B1", "mg", 1.2],
+  ["b2", "Vitamin B2", "mg", 1.3],
+  ["b3", "Vitamin B3", "mg", 16],
+  ["b6", "Vitamin B6", "mg", 1.7],
+  ["folate", "Folate", "mcg DFE", 400],
+  ["b12", "Vitamin B12", "mcg", 2.4],
+  ["potassium", "Potassium", "mg", 4700]
+];
+
+const recipes = [
+  {
+    name: "Spinach Omelette",
+    ingredients: ["egg", "spinach"],
+    time: 12,
+    steps: "Cook spinach, add whisked eggs, and cook until set."
+  },
+  {
+    name: "Tomato Egg Sandwich",
+    ingredients: ["egg", "tomato", "bread"],
+    time: 15,
+    steps: "Cook eggs and tomatoes, then assemble on bread."
+  },
+  {
+    name: "Vegetable Fried Rice",
+    ingredients: ["rice", "onion"],
+    time: 20,
+    steps: "Saute vegetables and toss with cooked rice."
+  },
+  {
+    name: "Fruit Yogurt Bowl",
+    ingredients: ["yogurt", "banana"],
+    time: 5,
+    steps: "Slice fruit and serve with yogurt."
+  },
+  {
+    name: "Tomato Pasta",
+    ingredients: ["pasta", "tomato"],
+    time: 25,
+    steps: "Boil pasta and toss with cooked tomatoes."
+  }
+];
+
+const $ = selector => document.querySelector(selector);
+
+const escapeHTML = value =>
+  String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[character]));
+
+const today = () => new Date().toLocaleDateString("en-CA");
+
+const newId = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+let state = { items: [], eaten: [] };
+let currentTab = "home";
+let storageFilter = "All";
+let selectedDate = today();
+
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+
+  if (
+    saved &&
+    Array.isArray(saved.items) &&
+    Array.isArray(saved.eaten)
+  ) {
+    state = saved;
+  }
+} catch (error) {
+  console.warn("Could not load saved pantry.");
+}
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (error) {
+    alert("Storage is full. Try using smaller photos.");
+    return false;
+  }
+}
+
+function card(content) {
+  return `<div class="card">${content}</div>`;
+}
+
+function options(values, selected) {
+  return values.map(value =>
+    `<option ${value === selected ? "selected" : ""}>
+      ${escapeHTML(value)}
+    </option>`
+  ).join("");
+}
+
+function field(label, name, type = "text", value = "", extra = "") {
+  return `
+    <label for="${name}">${escapeHTML(label)}</label>
+    <input
+      id="${name}"
+      name="${name}"
+      type="${type}"
+      value="${escapeHTML(value)}"
+      ${extra}
+    >
+  `;
+}
+
+function navigate(tab) {
+  currentTab = tab;
+
+  document.querySelectorAll("#tabs button").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.tab === tab
+    );
+  });
+
+  render();
+  window.scrollTo(0, 0);
+}
+
+document.querySelectorAll("#tabs button").forEach(button => {
+  button.addEventListener("click", () => {
+    navigate(button.dataset.tab);
+  });
+});
+
+function render() {
+  const view = $("#view");
+
+  // HOME
+  if (currentTab === "home") {
+    const expiring = state.items.filter(item =>
+      item.expiry &&
+      new Date(item.expiry + "T12:00:00").getTime() -
+        Date.now() < 4 * 86400000
+    );
+
+    view.innerHTML = `
+      <div class="card hero">
+        <h2>Your kitchen at a glance</h2>
+        <small>
+          ${state.items.length} ingredients tracked ·
+          ${expiring.length} expiring soon
+        </small>
+      </div>
+
+      <h2>Storage overview</h2>
+
+      <div class="grid">
+        ${locations.map(location => card(`
+          <h2>
+            ${state.items.filter(
+              item => item.location === location
+            ).length}
+          </h2>
+          ${location}
+        `)).join("")}
+      </div>
+
+      <h2>Use these soon</h2>
+
+      ${expiring.map(item => card(`
+        ${escapeHTML(item.name)} · ${escapeHTML(item.expiry)}
+      `)).join("") || card("No upcoming expiry dates recorded.")}
+
+      <button class="primary" id="addNow">
+        + Add food
+      </button>
+    `;
+
+    $("#addNow").onclick = () => navigate("add");
+  }
+
+  // PANTRY
+  if (currentTab === "pantry") {
+    const items = state.items.filter(item =>
+      storageFilter === "All" ||
+      item.location === storageFilter
+    );
+
+    view.innerHTML = `
+      <h2>My ingredients</h2>
+
+      <label>Storage location</label>
+
+      <select id="storageFilter">
+        ${options(["All", ...locations], storageFilter)}
+      </select>
+
+      ${items.map(item => card(`
+        <div class="item">
+          ${
+            item.photo
+              ? `<img src="${escapeHTML(item.photo)}"
+                   alt="Food photo">`
+              : `<span style="font-size:28px">🥗</span>`
+          }
+
+          <div class="info">
+            <h3>${escapeHTML(item.name)}</h3>
+
+            <p>
+              ${escapeHTML(item.qty)}
+              ${escapeHTML(item.unit)} ·
+              ${escapeHTML(item.category)} ·
+              ${escapeHTML(item.location)}
+            </p>
+
+            ${
+              item.expiry
+                ? `
