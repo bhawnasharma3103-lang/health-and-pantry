@@ -235,4 +235,696 @@ function render() {
 
             ${
               item.expiry
-                ? `
+                ? `<p>Expires ${escapeHTML(item.expiry)}</p>`
+                : ""
+            }
+
+            <button class="soft" data-eat="${item.id}">
+              Log eaten
+            </button>
+          </div>
+
+          <button class="danger" data-delete="${item.id}">
+            Remove
+          </button>
+        </div>
+      `)).join("") || card("No ingredients yet. Tap Add.")}
+    `;
+
+    $("#storageFilter").onchange = event => {
+      storageFilter = event.target.value;
+      render();
+    };
+
+    view.querySelectorAll("[data-eat]").forEach(button => {
+      button.onclick = () => {
+        const item = state.items.find(
+          x => x.id === button.dataset.eat
+        );
+
+        if (!item) return;
+
+        const values = {};
+
+        nutrients.forEach(([key]) => {
+          values[key] = Number(item[key]) || 0;
+        });
+
+        state.eaten.unshift({
+          id: newId(),
+          name: item.name,
+          date: today(),
+          n: values
+        });
+
+        save();
+        alert(item.name + " logged as eaten.");
+      };
+    });
+
+    view.querySelectorAll("[data-delete]").forEach(button => {
+      button.onclick = () => {
+        if (!confirm("Remove this ingredient?")) return;
+
+        state.items = state.items.filter(
+          item => item.id !== button.dataset.delete
+        );
+
+        save();
+        render();
+      };
+    });
+  }
+
+  // ADD INGREDIENT
+  if (currentTab === "add") {
+    view.innerHTML = `
+      <h2>Add an ingredient</h2>
+
+      <form id="foodForm">
+        ${field(
+          "Food name", "name", "text", "",
+          'required maxlength="80"'
+        )}
+
+        <div class="row">
+          <div>
+            ${field(
+              "Quantity", "qty", "number", "100",
+              'min="0.01" step="any" required'
+            )}
+          </div>
+
+          <div>
+            ${field("Unit", "unit", "text", "g", "required")}
+          </div>
+        </div>
+
+        <label>Category</label>
+        <select name="category">
+          ${options(categories, "Other")}
+        </select>
+
+        <label>Storage</label>
+        <select name="location">
+          ${options(locations, "Pantry")}
+        </select>
+
+        ${field("Expiry date", "expiry", "date")}
+
+        <h2>Nutrition per entered quantity</h2>
+
+        <p class="muted smalltext">
+          Leave unknown values empty.
+          Verify information from a reliable source.
+        </p>
+
+        <div class="grid">
+          ${[
+            ["calories", "Calories", "kcal"],
+            ["protein", "Protein", "g"],
+            ["carbs", "Carbohydrates", "g"],
+            ["fat", "Fat", "g"],
+            ["fiber", "Fiber", "g"],
+            ...nutrients
+          ].map(([key, label, unit]) => `
+            <div>
+              ${field(
+                label + " (" + unit + ")",
+                key,
+                "number",
+                "",
+                'min="0" step="any"'
+              )}
+            </div>
+          `).join("")}
+        </div>
+
+        <p>
+          <button type="button" class="soft" id="lookup">
+            Find nutrients automatically
+          </button>
+        </p>
+
+        <div id="lookupStatus" class="muted smalltext">
+          Searches Open Food Facts for packaged foods.
+        </div>
+
+        <label>Attach photo</label>
+        <input
+          type="file"
+          id="photo"
+          accept="image/*"
+          capture="environment"
+        >
+
+        <p>
+          <button class="primary" type="submit">
+            Save ingredient
+          </button>
+        </p>
+      </form>
+
+      <h2>Import a shopping list</h2>
+
+      <label>Photo of handwritten or printed list</label>
+
+      <input
+        id="scanFile"
+        type="file"
+        accept="image/*"
+        capture="environment"
+      >
+
+      <p>
+        <button class="soft" id="scan">
+          Recognize text from image
+        </button>
+      </p>
+
+      <p id="scanStatus" class="muted smalltext">
+        Works best with printed text or neat block letters.
+      </p>
+
+      <textarea
+        id="notes"
+        placeholder="Milk, Eggs, Spinach"
+      ></textarea>
+
+      <p>
+        <button class="soft" id="import">
+          Import list
+        </button>
+      </p>
+    `;
+
+    $("#foodForm").onsubmit = addFood;
+    $("#lookup").onclick = lookupNutrition;
+    $("#scan").onclick = scanNote;
+    $("#import").onclick = importList;
+  }
+
+  // RECIPES
+  if (currentTab === "recipes") {
+    const sorted = recipes.map(recipe => ({
+      recipe,
+      missing: recipe.ingredients.filter(ingredient =>
+        !state.items.some(item =>
+          item.name.toLowerCase().includes(ingredient)
+        )
+      )
+    })).sort((a, b) =>
+      a.missing.length - b.missing.length
+    );
+
+    view.innerHTML = `
+      <h2>Cook with what you have</h2>
+
+      ${sorted.map(({ recipe, missing }) => card(`
+        <h3>${escapeHTML(recipe.name)}</h3>
+
+        <p class="muted smalltext">
+          ${recipe.time} minutes ·
+          ${missing.length} essential ingredients missing
+        </p>
+
+        <p>
+          Needs: ${recipe.ingredients.join(", ")}
+        </p>
+
+        ${
+          missing.length
+            ? `<p>Missing: ${missing.join(", ")}</p>`
+            : ""
+        }
+
+        <p>${escapeHTML(recipe.steps)}</p>
+      `)).join("")}
+
+      <div class="card">
+        <h2>AI Recipe Creator</h2>
+
+        <p class="muted smalltext">
+          Generate a new recipe using your pantry ingredients.
+          Your private PIN is not saved.
+        </p>
+
+        <label>Private access PIN</label>
+
+        <input
+          id="aiPin"
+          type="password"
+          autocomplete="off"
+          placeholder="Enter your ACCESS_PIN"
+        >
+
+        <label>AI Worker URL</label>
+
+        <input
+          id="aiEndpoint"
+          type="url"
+          value="https://health-pantry-ai.bhawnasharma3103.workers.dev"
+        >
+
+        <p>
+          <button class="primary" id="generate">
+            Generate a new recipe
+          </button>
+        </p>
+
+        <div
+          id="aiResult"
+          style="white-space:pre-wrap"
+          aria-live="polite"
+        ></div>
+      </div>
+    `;
+
+    $("#generate").onclick = generateAI;
+  }
+
+  // NUTRITION
+  if (currentTab === "nutrition") {
+    const logs = state.eaten.filter(
+      entry => entry.date === selectedDate
+    );
+
+    view.innerHTML = `
+      <h2>Daily micronutrients</h2>
+
+      <p class="notice smalltext">
+        General US nutrition-label Daily Values.
+        These are not personalized medical requirements.
+        Missing nutrient data may underestimate intake.
+      </p>
+
+      ${field("Date", "date", "date", selectedDate)}
+
+      ${nutrients.map(([key, label, unit, target]) => {
+        const total = logs.reduce(
+          (sum, entry) =>
+            sum + (Number(entry.n[key]) || 0),
+          0
+        );
+
+        const percentage = Math.round(
+          total / target * 100
+        );
+
+        return card(`
+          <strong>${label}</strong>
+
+          <p class="muted smalltext">
+            ${Number(total.toFixed(2))} ${unit}
+            / ${target} ${unit}
+            · ${percentage}% DV
+          </p>
+
+          <div class="bar">
+            <div
+              class="fill"
+              style="width:${Math.min(100, percentage)}%"
+            ></div>
+          </div>
+        `);
+      }).join("")}
+
+      <h2>Food logged (${logs.length})</h2>
+
+      ${logs.map(entry => card(`
+        ${escapeHTML(entry.name)}
+
+        <button
+          class="danger"
+          data-undo="${entry.id}"
+        >
+          Undo
+        </button>
+      `)).join("") || card("No food logged for this date.")}
+    `;
+
+    $("#date").onchange = event => {
+      selectedDate = event.target.value;
+      render();
+    };
+
+    view.querySelectorAll("[data-undo]").forEach(button => {
+      button.onclick = () => {
+        state.eaten = state.eaten.filter(
+          entry => entry.id !== button.dataset.undo
+        );
+
+        save();
+        render();
+      };
+    });
+  }
+}
+
+// SAVE INGREDIENT
+async function addFood(event) {
+  event.preventDefault();
+
+  const form = new FormData(event.target);
+  const name = String(form.get("name") || "").trim();
+  const qty = Number(form.get("qty"));
+
+  if (!name || !Number.isFinite(qty) || qty <= 0) {
+    alert("Enter a valid food name and quantity.");
+    return;
+  }
+
+  const item = {
+    id: newId(),
+    name,
+    qty,
+    unit: String(form.get("unit") || "g"),
+    category: form.get("category"),
+    location: form.get("location"),
+    expiry: form.get("expiry") || "",
+    photo: ""
+  };
+
+  const fields = [
+    "calories", "protein", "carbs", "fat", "fiber",
+    ...nutrients.map(nutrient => nutrient[0])
+  ];
+
+  fields.forEach(key => {
+    const value = form.get(key);
+
+    item[key] = value === ""
+      ? ""
+      : Math.max(0, Number(value) || 0);
+  });
+
+  const photo = $("#photo").files[0];
+
+  if (photo) {
+    if (photo.size > 2500000) {
+      alert("Please use a photo smaller than 2.5 MB.");
+      return;
+    }
+
+    item.photo = await new Promise(resolve => {
+      const reader = new FileReader();
+
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => resolve("");
+
+      reader.readAsDataURL(photo);
+    });
+  }
+
+  state.items.unshift(item);
+
+  if (!save()) {
+    state.items.shift();
+    return;
+  }
+
+  navigate("pantry");
+}
+
+// IMPORT WRITTEN LIST
+function importList() {
+  const names = $("#notes").value
+    .split(/[,;\n]/)
+    .map(value =>
+      value.replace(/^\s*[-*\d.]+\s*/, "").trim()
+    )
+    .filter(Boolean)
+    .slice(0, 100);
+
+  if (!names.length) {
+    alert("Enter ingredients first.");
+    return;
+  }
+
+  names.forEach(name => {
+    state.items.unshift({
+      id: newId(),
+      name,
+      qty: 1,
+      unit: "item",
+      category: "Other",
+      location: "Pantry",
+      expiry: ""
+    });
+  });
+
+  save();
+  navigate("pantry");
+}
+
+// HANDWRITING / IMAGE OCR
+async function scanNote() {
+  const file = $("#scanFile").files[0];
+  const status = $("#scanStatus");
+
+  if (!file) {
+    alert("Select a photo first.");
+    return;
+  }
+
+  status.textContent = "Loading recognition software...";
+
+  try {
+    if (!window.Tesseract) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+
+        script.src =
+          "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+
+        script.onload = resolve;
+        script.onerror = reject;
+
+        document.head.append(script);
+      });
+    }
+
+    status.textContent = "Recognizing text...";
+
+    const worker = await Tesseract.createWorker("eng");
+    const result = await worker.recognize(file);
+
+    await worker.terminate();
+
+    $("#notes").value = result.data.text.trim();
+
+    status.textContent =
+      "Review and correct the text, then tap Import list.";
+
+  } catch (error) {
+    status.textContent =
+      "Recognition failed. Check your internet connection.";
+  }
+}
+
+// AUTOMATIC NUTRIENT LOOKUP
+async function lookupNutrition() {
+  const name = $("#name").value.trim();
+  const status = $("#lookupStatus");
+
+  if (!name) {
+    alert("Enter a food name first.");
+    return;
+  }
+
+  status.textContent = "Searching food database...";
+
+  try {
+    const url =
+      "https://world.openfoodfacts.org/cgi/search.pl" +
+      "?search_terms=" + encodeURIComponent(name) +
+      "&search_simple=1" +
+      "&action=process" +
+      "&json=1" +
+      "&page_size=5" +
+      "&fields=product_name,brands,nutriments";
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error("Search unavailable");
+    }
+
+    const result = await response.json();
+
+    const products = (result.products || []).filter(
+      product => product.product_name && product.nutriments
+    );
+
+    if (!products.length) {
+      status.textContent = "No matching packaged product found.";
+      return;
+    }
+
+    status.replaceChildren();
+
+    const select = document.createElement("select");
+
+    products.forEach((product, index) => {
+      const option = document.createElement("option");
+
+      option.value = index;
+      option.textContent =
+        product.product_name +
+        (product.brands ? " · " + product.brands : "");
+
+      select.append(option);
+    });
+
+    status.append(select);
+
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.className = "soft";
+    button.textContent = "Use selected product values";
+
+    button.onclick = () => {
+      const values =
+        products[Number(select.value)].nutriments;
+
+      const mapping = {
+        calories: "energy-kcal",
+        protein: "proteins",
+        carbs: "carbohydrates",
+        fat: "fat",
+        fiber: "fiber",
+        iron: "iron",
+        calcium: "calcium",
+        magnesium: "magnesium",
+        zinc: "zinc",
+        vitaminA: "vitamin-a",
+        vitaminC: "vitamin-c",
+        vitaminD: "vitamin-d",
+        vitaminE: "vitamin-e",
+        vitaminK: "vitamin-k",
+        b1: "vitamin-b1",
+        b2: "vitamin-b2",
+        b3: "vitamin-pp",
+        b6: "vitamin-b6",
+        folate: "vitamin-b9",
+        b12: "vitamin-b12",
+        potassium: "potassium"
+      };
+
+      let count = 0;
+
+      for (const [key, source] of Object.entries(mapping)) {
+        let value = values[source + "_100g"];
+
+        if (
+          typeof value !== "number" ||
+          !Number.isFinite(value)
+        ) continue;
+
+        const milligrams = [
+          "iron", "calcium", "magnesium", "zinc",
+          "potassium", "vitaminC", "vitaminE",
+          "b1", "b2", "b3", "b6"
+        ];
+
+        const micrograms = [
+          "vitaminA", "vitaminD", "vitaminK",
+          "folate", "b12"
+        ];
+
+        if (milligrams.includes(key)) value *= 1000;
+        if (micrograms.includes(key)) value *= 1000000;
+
+        const input = document.getElementById(key);
+
+        if (input) {
+          input.value = Number(value.toFixed(4));
+          count++;
+        }
+      }
+
+      $("#qty").value = 100;
+      $("#unit").value = "g";
+
+      alert(
+        count +
+        " nutrient values filled per 100 g. " +
+        "Verify product match, units and values before saving."
+      );
+    };
+
+    status.append(button);
+
+  } catch (error) {
+    status.textContent =
+      "Online lookup unavailable. Enter nutrition manually.";
+  }
+}
+
+// GEMINI AI RECIPE GENERATION
+async function generateAI() {
+  const resultBox = $("#aiResult");
+
+  const endpoint = $("#aiEndpoint").value.trim();
+  const pin = $("#aiPin").value;
+
+  const ingredients = state.items
+    .map(item => item.name)
+    .slice(0, 40);
+
+  if (!pin) {
+    resultBox.textContent = "Please enter your private PIN.";
+    return;
+  }
+
+  if (!endpoint.startsWith("https://")) {
+    resultBox.textContent =
+      "Please enter a valid HTTPS Worker URL.";
+    return;
+  }
+
+  if (!ingredients.length) {
+    resultBox.textContent =
+      "Please add ingredients to your pantry first.";
+    return;
+  }
+
+  resultBox.textContent = "Generating your recipe...";
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Access-Pin": pin
+      },
+      body: JSON.stringify({ ingredients })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "AI request failed");
+    }
+
+    resultBox.textContent =
+      result.recipe || "No recipe was returned.";
+
+  } catch (error) {
+    resultBox.textContent =
+      "Unable to generate recipe: " + error.message;
+  }
+}
+
+// REGISTER OFFLINE SERVICE WORKER
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("./sw.js")
+      .catch(error => console.warn(error));
+  });
+}
+
+// START APPLICATION
+render();
