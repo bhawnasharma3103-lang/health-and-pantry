@@ -1104,3 +1104,260 @@ render = function () {
 };
 
 render();
+// HEALTH & PANTRY - SMART INVENTORY UPDATE
+
+const renderBeforeInventoryUpdate = render;
+
+// Initialize purchase batches for existing ingredients.
+function getBatches(item) {
+  if (!Array.isArray(item.batches)) {
+    item.batches = [{
+      id: newId(),
+      quantity: Number(item.qty) || 0,
+      expiry: item.expiry || ""
+    }];
+  }
+
+  return item.batches;
+}
+
+function updateTotalQuantity(item) {
+  item.qty = Number(
+    getBatches(item)
+      .reduce((total, batch) =>
+        total + Number(batch.quantity || 0), 0
+      )
+      .toFixed(3)
+  );
+
+  const dated = item.batches
+    .filter(batch =>
+      Number(batch.quantity) > 0 && batch.expiry
+    )
+    .sort((a, b) => a.expiry.localeCompare(b.expiry));
+
+  item.expiry = dated.length ? dated[0].expiry : "";
+}
+
+// Preserve nutrient information per unit of food.
+function getNutrientBasis(item) {
+  if (!item.nutrientBasis) {
+    item.nutrientBasis = {
+      quantity: Number(item.qty) || 1,
+      values: {}
+    };
+
+    nutrients.forEach(([key]) => {
+      item.nutrientBasis.values[key] =
+        Number(item[key]) || 0;
+    });
+  }
+
+  return item.nutrientBasis;
+}
+
+// Consume part of an ingredient.
+function consumeIngredient(id) {
+  const item = state.items.find(x => x.id === id);
+
+  if (!item) return;
+
+  const available = Number(item.qty) || 0;
+
+  if (available <= 0) {
+    alert("This ingredient is out of stock.");
+    return;
+  }
+
+  const answer = prompt(
+    `How much ${item.name} did you consume?\n` +
+    `Available: ${available} ${item.unit}`,
+    "1"
+  );
+
+  if (answer === null) return;
+
+  const consumed = Number(answer);
+
+  if (
+    !Number.isFinite(consumed) ||
+    consumed <= 0 ||
+    consumed > available
+  ) {
+    alert(
+      `Enter a quantity between 0 and ${available}.`
+    );
+    return;
+  }
+
+  const basis = getNutrientBasis(item);
+  const consumedNutrients = {};
+
+  nutrients.forEach(([key]) => {
+    const originalAmount =
+      Number(basis.values[key]) || 0;
+
+    consumedNutrients[key] =
+      Number((
+        originalAmount *
+        consumed /
+        basis.quantity
+      ).toFixed(4));
+  });
+
+  // Deduct oldest batches first.
+  const batches = getBatches(item);
+
+  batches.sort((a, b) => {
+    const dateA = a.expiry || "9999-12-31";
+    const dateB = b.expiry || "9999-12-31";
+
+    return dateA.localeCompare(dateB);
+  });
+
+  let remaining = consumed;
+
+  for (const batch of batches) {
+    if (remaining <= 0) break;
+
+    const deduction = Math.min(
+      Number(batch.quantity),
+      remaining
+    );
+
+    batch.quantity = Number(
+      (Number(batch.quantity) - deduction).toFixed(3)
+    );
+
+    remaining = Number(
+      (remaining - deduction).toFixed(3)
+    );
+  }
+
+  item.batches = batches.filter(
+    batch => Number(batch.quantity) > 0
+  );
+
+  updateTotalQuantity(item);
+
+  // Record actual consumption for nutrition tracking.
+  state.eaten.unshift({
+    id: newId(),
+    name: item.name,
+    date: today(),
+    quantity: consumed,
+    unit: item.unit,
+    n: consumedNutrients
+  });
+
+  save();
+  render();
+
+  alert(
+    `${consumed} ${item.unit} of ${item.name} consumed.\n` +
+    `Remaining: ${item.qty} ${item.unit}`
+  );
+}
+
+// Add newly purchased stock.
+function addIngredientStock(id) {
+  const item = state.items.find(x => x.id === id);
+
+  if (!item) return;
+
+  const answer = prompt(
+    `How much ${item.name} did you buy?\n` +
+    `Unit: ${item.unit}`,
+    "1"
+  );
+
+  if (answer === null) return;
+
+  const added = Number(answer);
+
+  if (!Number.isFinite(added) || added <= 0) {
+    alert("Enter a positive quantity.");
+    return;
+  }
+
+  const expiry = prompt(
+    "Expiry date for the new stock (YYYY-MM-DD).\n" +
+    "Leave empty if unknown.",
+    ""
+  );
+
+  if (expiry === null) return;
+
+  if (
+    expiry.trim() &&
+    (
+      !/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()) ||
+      Number.isNaN(
+        new Date(expiry.trim() + "T12:00:00").getTime()
+      )
+    )
+  ) {
+    alert("Please enter a valid date in YYYY-MM-DD format.");
+    return;
+  }
+
+  // Preserve the original nutrient basis before stock changes.
+  getNutrientBasis(item);
+
+  const batches = getBatches(item);
+
+  batches.push({
+    id: newId(),
+    quantity: added,
+    expiry: expiry.trim()
+  });
+
+  updateTotalQuantity(item);
+
+  save();
+  render();
+
+  alert(
+    `${added} ${item.unit} added.\n` +
+    `Total available: ${item.qty} ${item.unit}`
+  );
+}
+
+// Add inventory controls to the existing pantry screen.
+render = function () {
+  renderBeforeInventoryUpdate();
+
+  if (currentTab !== "pantry") return;
+
+  document.querySelectorAll("[data-eat]").forEach(button => {
+    const id = button.dataset.eat;
+
+    // Replace the old full-portion logging button.
+    button.style.display = "none";
+
+    const container = button.parentElement;
+
+    const controls = document.createElement("div");
+    controls.style.marginTop = "10px";
+    controls.style.display = "flex";
+    controls.style.gap = "8px";
+    controls.style.flexWrap = "wrap";
+
+    const consumeButton = document.createElement("button");
+    consumeButton.className = "soft";
+    consumeButton.textContent = "🍽️ Consume";
+    consumeButton.onclick = () => consumeIngredient(id);
+
+    const addButton = document.createElement("button");
+    addButton.className = "soft";
+    addButton.textContent = "🛒 Add Stock";
+    addButton.onclick = () => addIngredientStock(id);
+
+    controls.appendChild(consumeButton);
+    controls.appendChild(addButton);
+
+    container.appendChild(controls);
+  });
+};
+
+render();
