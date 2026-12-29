@@ -1361,3 +1361,274 @@ render = function () {
 };
 
 render();
+// HEALTH & PANTRY - USDA NUTRITION INTEGRATION
+
+(function () {
+  const previousNutritionRender = render;
+
+  const USDA_WORKER =
+    "https://health-pantry-ai.bhawnasharma3103.workers.dev";
+
+  const nutrientIds = {
+    1008: "calories",
+    1003: "protein",
+    1004: "fat",
+    1005: "carbs",
+    1079: "fiber",
+    1087: "calcium",
+    1089: "iron",
+    1090: "magnesium",
+    1092: "potassium",
+    1095: "zinc",
+    1106: "vitaminA",
+    1162: "vitaminC",
+    1114: "vitaminD",
+    1109: "vitaminE",
+    1185: "vitaminK",
+    1165: "b1",
+    1166: "b2",
+    1167: "b3",
+    1175: "b6",
+    1177: "folate",
+    1178: "b12"
+  };
+
+  function convertUnit(value, sourceUnit, targetUnit) {
+    const source = String(sourceUnit || "").toLowerCase();
+    const target = String(targetUnit || "").toLowerCase();
+
+    if (!Number.isFinite(value)) return null;
+
+    if (source === target) return value;
+
+    if (source === "g" && target === "mg") return value * 1000;
+    if (source === "g" && target === "mcg") return value * 1000000;
+
+    if (source === "mg" && target === "mcg") return value * 1000;
+    if (source === "mcg" && target === "mg") return value / 1000;
+
+    if (source === "mg" && target === "g") return value / 1000;
+    if (source === "mcg" && target === "g") return value / 1000000;
+
+    return null;
+  }
+
+  function quantityRepresenting100g(item) {
+    const unit = String(item.unit || "").toLowerCase();
+
+    if (unit === "g") return 100;
+    if (unit === "kg") return 0.1;
+
+    // Household units require a weight estimate.
+    const answer = prompt(
+      `How many grams does ONE ${item.unit} of ${item.name} weigh?\n` +
+      "Example: one medium tomato might weigh approximately 120 g.\n" +
+      "Enter the actual weight if known."
+    );
+
+    if (answer === null) return null;
+
+    const gramsPerUnit = Number(answer);
+
+    if (!Number.isFinite(gramsPerUnit) || gramsPerUnit <= 0) {
+      alert("Please enter a valid weight.");
+      return null;
+    }
+
+    return 100 / gramsPerUnit;
+  }
+
+  async function findUSDANutrition(itemId) {
+    const item = state.items.find(x => x.id === itemId);
+
+    if (!item) return;
+
+    const pin = prompt("Enter your private AI access PIN");
+
+    if (pin === null || !pin.trim()) return;
+
+    const query = prompt(
+      "Search USDA for which food?",
+      item.name
+    );
+
+    if (query === null || !query.trim()) return;
+
+    try {
+      const url =
+        USDA_WORKER +
+        "/nutrition?q=" +
+        encodeURIComponent(query.trim());
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          "X-Access-Pin": pin
+        }
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "USDA lookup failed"
+        );
+      }
+
+      const foods = result.foods || [];
+
+      if (!foods.length) {
+        alert(
+          "No matching USDA food records found.\n" +
+          "Try a simpler English food name."
+        );
+        return;
+      }
+
+      const choices = foods.slice(0, 5);
+
+      const list = choices.map((food, index) =>
+        `${index + 1}. ${food.name} (${food.source})`
+      ).join("\n");
+
+      const selection = prompt(
+        "Select the correct food:\n\n" + list,
+        "1"
+      );
+
+      if (selection === null) return;
+
+      const index = Number(selection) - 1;
+
+      if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= choices.length
+      ) {
+        alert("Invalid selection.");
+        return;
+      }
+
+      const selected = choices[index];
+
+      const basisQuantity = quantityRepresenting100g(item);
+
+      if (basisQuantity === null) return;
+
+      const values = {};
+      const savedNutrients = {};
+
+      const nutrientUnits = {
+        calories: "kcal",
+        protein: "g",
+        fat: "g",
+        carbs: "g",
+        fiber: "g",
+        calcium: "mg",
+        iron: "mg",
+        magnesium: "mg",
+        potassium: "mg",
+        zinc: "mg",
+        vitaminA: "mcg",
+        vitaminC: "mg",
+        vitaminD: "mcg",
+        vitaminE: "mg",
+        vitaminK: "mcg",
+        b1: "mg",
+        b2: "mg",
+        b3: "mg",
+        b6: "mg",
+        folate: "mcg",
+        b12: "mcg"
+      };
+
+      selected.nutrients.forEach(nutrient => {
+        const key = nutrientIds[nutrient.id];
+
+        if (!key) return;
+
+        const amount = Number(nutrient.amount);
+
+        const converted = convertUnit(
+          amount,
+          nutrient.unit,
+          nutrientUnits[key]
+        );
+
+        if (converted === null) return;
+
+        values[key] = converted;
+        savedNutrients[key] = converted;
+      });
+
+      if (!Object.keys(values).length) {
+        alert(
+          "This food record does not contain usable nutrient data."
+        );
+        return;
+      }
+
+      // Store nutrition per equivalent of 100 g.
+      item.nutrientBasis = {
+        quantity: basisQuantity,
+        values
+      };
+
+      // Preserve the source for traceability.
+      item.nutritionSource = {
+        database: "USDA FoodData Central",
+        foodId: selected.id,
+        description: selected.name,
+        basis: "100 g"
+      };
+
+      Object.assign(item, savedNutrients);
+
+      save();
+      render();
+
+      alert(
+        "Nutrition saved successfully!\n\n" +
+        selected.name + "\n" +
+        Object.keys(values).length +
+        " nutrients available.\n\n" +
+        "Consume this ingredient to update your nutrition tracker."
+      );
+
+    } catch (error) {
+      alert(
+        "Unable to retrieve nutrition:\n" +
+        error.message
+      );
+    }
+  }
+
+  render = function () {
+    previousNutritionRender();
+
+    if (currentTab !== "pantry") return;
+
+    document.querySelectorAll("[data-eat]").forEach(button => {
+      const itemId = button.dataset.eat;
+      const container = button.parentElement;
+
+      if (container.querySelector(".usda-lookup-button")) {
+        return;
+      }
+
+      const lookupButton = document.createElement("button");
+
+      lookupButton.className = "soft usda-lookup-button";
+      lookupButton.textContent = "🥦 Find Nutrition";
+      lookupButton.style.marginTop = "8px";
+      lookupButton.style.marginLeft = "8px";
+
+      lookupButton.onclick = () =>
+        findUSDANutrition(itemId);
+
+      container.appendChild(lookupButton);
+    });
+  };
+
+  render();
+})();
