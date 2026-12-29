@@ -928,3 +928,179 @@ if ("serviceWorker" in navigator) {
 
 // START APPLICATION
 render();
+// HEALTH & PANTRY - ITEM MANAGEMENT UPDATE
+
+const previousRender = render;
+
+const pantryUnits = [
+  "g", "kg", "mg",
+  "ml", "L",
+  "pcs", "dozen",
+  "cup", "tbsp", "tsp",
+  "packet", "bottle", "box"
+];
+
+const ingredientCategories = {
+  Vegetables: [
+    "spinach", "palak", "potato", "aloo",
+    "tomato", "tamatar", "onion", "pyaz",
+    "carrot", "gajar", "cauliflower", "gobi",
+    "cabbage", "patta gobi", "bhindi",
+    "okra", "capsicum", "shimla mirch",
+    "cucumber", "kheera", "methi"
+  ],
+  Fruits: [
+    "apple", "seb", "banana", "kela",
+    "orange", "santra", "mango", "aam",
+    "grapes", "angoor", "papaya", "papita",
+    "guava", "amrood"
+  ],
+  Dairy: [
+    "milk", "doodh", "paneer", "cheese",
+    "curd", "dahi", "yogurt", "butter",
+    "makhan", "ghee"
+  ],
+  Grains: [
+    "rice", "chawal", "atta", "flour",
+    "bread", "roti", "oats", "pasta",
+    "poha", "suji", "rava", "dal",
+    "daal", "lentils", "rajma", "chana"
+  ],
+  Protein: [
+    "egg", "anda", "eggs", "chicken",
+    "fish", "machli", "meat", "tofu",
+    "soy", "soya"
+  ],
+  Spices: [
+    "haldi", "turmeric", "jeera",
+    "cumin", "dhania", "coriander",
+    "mirch", "chilli", "pepper",
+    "namak", "salt", "garam masala"
+  ]
+};
+
+function detectCategory(name) {
+  const text = String(name).toLowerCase().trim();
+
+  for (const [category, names] of
+    Object.entries(ingredientCategories)) {
+
+    if (names.some(ingredient =>
+      text.includes(ingredient)
+    )) {
+      return category;
+    }
+  }
+
+  return "Other";
+}
+
+function editPantryItem(id) {
+  const item = state.items.find(x => x.id === id);
+
+  if (!item) return;
+
+  const name = prompt("Ingredient name", item.name);
+
+  if (name === null || !name.trim()) return;
+
+  const quantity = prompt(
+    "Quantity",
+    String(item.qty ?? 1)
+  );
+
+  if (quantity === null) return;
+
+  const number = Number(quantity);
+
+  if (!Number.isFinite(number) || number <= 0) {
+    alert("Please enter a valid positive quantity.");
+    return;
+  }
+
+  const unit = prompt(
+    "Unit: g, kg, ml, L, pcs, dozen, cup, packet",
+    item.unit || "pcs"
+  );
+
+  if (unit === null) return;
+
+  if (!unit.trim()) {
+    alert("Please enter a unit.");
+    return;
+  }
+
+  const location = prompt(
+    "Storage: Fridge, Freezer or Pantry",
+    item.location || "Pantry"
+  );
+
+  if (location === null) return;
+
+  const matchedLocation = locations.find(
+    x => x.toLowerCase() === location.trim().toLowerCase()
+  );
+
+  if (!matchedLocation) {
+    alert("Choose Fridge, Freezer or Pantry.");
+    return;
+  }
+
+  item.name = name.trim();
+  item.qty = number;
+  item.unit = unit.trim();
+  item.location = matchedLocation;
+  item.category = detectCategory(item.name);
+
+  save();
+  render();
+
+  alert("Ingredient updated successfully.");
+}
+
+render = function () {
+  previousRender();
+
+  if (currentTab === "pantry") {
+    document.querySelectorAll("[data-eat]").forEach(button => {
+      const id = button.dataset.eat;
+
+      button.textContent = "Log as eaten";
+
+      const editButton = document.createElement("button");
+
+      editButton.className = "soft";
+      editButton.textContent = "Edit item";
+      editButton.style.marginLeft = "8px";
+
+      editButton.onclick = () => editPantryItem(id);
+
+      button.parentElement.appendChild(editButton);
+    });
+  }
+
+  if (currentTab === "add") {
+    const unitInput = document.getElementById("unit");
+
+    if (unitInput && unitInput.tagName === "INPUT") {
+      const select = document.createElement("select");
+
+      select.id = "unit";
+      select.name = "unit";
+
+      pantryUnits.forEach(unit => {
+        const option = document.createElement("option");
+
+        option.value = unit;
+        option.textContent = unit;
+
+        select.appendChild(option);
+      });
+
+      select.value = "g";
+      unitInput.replaceWith(select);
+    }
+  }
+};
+
+render();
